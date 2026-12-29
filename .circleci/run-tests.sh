@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Roda as suítes de tests/*.Tests, cada uma num processo, e grava um JUnit por processo em test-results/ (o CircleCI
-# lê essa pasta no store_test_results) e um TRX por processo em test-results/trx/ (o Sonar lê esses arquivos em
-# sonar.cs.vstest.reportsPaths, para publicar tests, test_failures, skipped_tests e test_execution_time; o CircleCI só
-# lê .xml e ignora os .trx). O App roda em dois processos que dividem os testes pelo trait Tipo=Tela (ver abaixo); cada
-# um dos outros projetos roda num processo.
+# lê essa pasta no store_test_results). O App roda em dois processos que dividem os testes pelo trait Tipo=Tela (ver
+# abaixo); cada um dos outros projetos roda num processo.
 #
 # Chama `dotnet <dll>`, nunca o apphost: assim o mesmo script roda no Linux do CI e no Git Bash do Windows.
 # Variáveis:
@@ -18,16 +16,13 @@ configuration="${VNFORGE_TEST_CONFIGURATION:-Release}"
 parallel="${VNFORGE_PARALLEL:-4}"
 results=test-results
 logs="$results/logs"
-trx="$results/trx"
 
 # O runner é reaproveitado entre jobs: um XML de outra rodada contaria testes que esta não rodou.
 rm -rf "$results"
-mkdir -p "$logs" "$trx"
+mkdir -p "$logs"
 
-# Sem testes rodados, o coverage.xml sai vazio e o Sonar end não pode publicá-lo por cima da análise anterior.
 abort() {
   echo "ERRO: $*" >&2
-  rm -f .sonar-begun
   exit 1
 }
 
@@ -42,7 +37,7 @@ abort() {
 # Os dois filtros são complementares por construção: um teste cai num processo ou no outro, nunca nos dois nem em nenhum,
 # e um teste sem o trait roda no segundo (o AssemblyFixture sobe a sessão headless nos dois). A marca existe só para
 # equilibrar o tempo das metades; a conferência abaixo reprova um processo que não rodou teste nenhum.
-# Cada processo tem nome próprio (VNForge.App.Tests-tela e VNForge.App.Tests-resto) nos logs, no JUnit e no TRX.
+# Cada processo tem nome próprio (VNForge.App.Tests-tela e VNForge.App.Tests-resto) nos logs e no JUnit.
 names=()
 declare -A dlls=() filters=()
 for dir in tests/*.Tests; do
@@ -70,7 +65,7 @@ run_process() {
   local name="$1" start=$SECONDS rc=0 child
   # $filters é sem aspas de propósito: são argumentos soltos ("-trait Tipo=Tela") ou nenhum.
   # shellcheck disable=SC2086
-  dotnet "${dlls[$name]}" -noLogo ${filters[$name]} -result-junit "$results/$name.xml" -result-trx "$trx/$name.trx" > "$logs/$name.log" 2>&1 &
+  dotnet "${dlls[$name]}" -noLogo ${filters[$name]} -result-junit "$results/$name.xml" > "$logs/$name.log" 2>&1 &
   child=$!
   # O subshell recebe o TERM do cancelamento e repassa ao dotnet, que senão sobrevive no runner reaproveitado.
   trap 'kill "$child" 2> /dev/null || true' INT TERM

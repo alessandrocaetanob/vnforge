@@ -25,9 +25,7 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
     steps:
-      # O blame do Sonar precisa dos blobs do histórico; o padrão (blobless) não os baixa.
-      - checkout:
-          method: full
+      - checkout
       # No runner, restore_cache e save_cache contam como tráfego de rede cobrado, e o
       # NuGet baixa direto do nuget.org; na nuvem o cache economiza minutos de build.
       - when:
@@ -38,64 +36,6 @@ jobs:
                 keys:
                   - nuget-linux-v1-{{ checksum "Directory.Packages.props" }}
                   - nuget-linux-v1-
-      - run:
-          name: Sonar begin
-          command: |
-            set -euo pipefail
-            # No runner o diretório de trabalho pode sobrar de um job anterior com Sonar.
-            rm -f .sonar-begun
-            if [ -z "${SONAR_TOKEN:-}" ]; then
-              echo 'SONAR_TOKEN ausente (PR de fork): build e testes seguem sem análise do Sonar.'
-              exit 0
-            fi
-            # Build de tag não tem CIRCLE_BRANCH: o Sonar não tem a que ligar a análise.
-            if [ -n "${CIRCLE_TAG:-}" ]; then
-              echo 'Build de tag: sem análise do Sonar.'
-              exit 0
-            fi
-            # Pasta nova a cada job: o runner é reaproveitado, e um binário deixado em
-            # ~/.dotnet/tools por outro job receberia o SONAR_TOKEN.
-            tools="$(mktemp -d)"
-            dotnet tool install --tool-path "$tools" dotnet-sonarscanner --version 11.3.0
-            dotnet tool install --tool-path "$tools" dotnet-coverage --version 18.11.2
-            echo "export PATH=\"$tools:\$PATH\"" >> "$BASH_ENV"
-            export PATH="$tools:$PATH"
-            sonar_args=(
-              '/k:alessandrocaetanob_vnforge'
-              '/o:alessandrocaetanob'
-              "/d:sonar.token=$SONAR_TOKEN"
-              '/d:sonar.host.url=https://sonarcloud.io'
-              '/d:sonar.cs.vscoveragexml.reportsPaths=coverage.xml'
-              # Contagem de testes do Sonar: o run-tests.sh grava um TRX por processo (xUnit v3, opção -result-trx do runner nativo;
-              # https://xunit.net/docs/getting-started/v3/cmdline). O Sonar lê TRX como relatório VSTest:
-              # https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/test-coverage/test-execution-parameters/
-              '/d:sonar.cs.vstest.reportsPaths=test-results/trx/*.trx'
-              # docs/design é referência copiada do design system (telas .dc.html e READMEs) e licenses/ traz textos de licença copiados, não código do produto.
-              '/d:sonar.exclusions=docs/design/**,licenses/**'
-              # Tokens.axaml e Icons.axaml são gerados por tools/ e repetem a mesma estrutura por tema.
-              '/d:sonar.cpd.exclusions=src/VNForge.App/Themes/Tokens.axaml,src/VNForge.App/Assets/Icons.axaml,src/VNForge.App/Assets/Brand.axaml'
-              # tools/ são scripts de geração (tokens e ícones) rodados à mão, sem suíte de testes.
-              # Só ligação com o Avalonia (janela, views, controle de desenho, seletor de pasta): sem lógica, e a tela não roda no CI.
-              '/d:sonar.coverage.exclusions=tools/**,src/VNForge.App/App.axaml.cs,src/VNForge.App/Program.cs,src/VNForge.App/Views/**,src/VNForge.App/Controls/**,src/VNForge.App/Services/AvaloniaFolderPicker.cs'
-            )
-            # CIRCLE_PULL_REQUEST só existe se o PR já estava aberto ao disparar o build;
-            # sem ele, procura o PR aberto da branch na API pública do GitHub.
-            # Sem jq (a imagem de nuvem não tem): o primeiro "number" da resposta é o do primeiro PR.
-            if [ -n "${CIRCLE_PULL_REQUEST:-}" ]; then
-              pr_key="${CIRCLE_PULL_REQUEST##*/}"
-            else
-              pr_key="$(curl -fsS "https://api.github.com/repos/$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME/pulls?state=open&head=$CIRCLE_PROJECT_USERNAME:$CIRCLE_BRANCH" 2>/dev/null \
-                | grep -o '"number": *[0-9]*' | head -n1 | grep -o '[0-9]*$' || true)"
-            fi
-            if [ -n "$pr_key" ]; then
-              sonar_args+=("/d:sonar.pullrequest.key=$pr_key")
-              sonar_args+=("/d:sonar.pullrequest.branch=$CIRCLE_BRANCH")
-              sonar_args+=('/d:sonar.pullrequest.base=main')
-            elif [ "${CIRCLE_BRANCH:-}" != main ]; then
-              sonar_args+=("/d:sonar.branch.name=$CIRCLE_BRANCH")
-            fi
-            dotnet sonarscanner begin "${sonar_args[@]}"
-            touch .sonar-begun
       - run:
           name: Build
           command: dotnet build VNForge.slnx --configuration Release --no-incremental
@@ -109,15 +49,7 @@ jobs:
                   - ~/.nuget/packages
       - run:
           name: Testes
-          # O script roda cada projeto de teste num processo, vários ao mesmo tempo: um dotnet-coverage só, em volta
-          # dele, junta os processos filhos num coverage.xml para o Sonar.
-          command: |
-            set -euo pipefail
-            if [ -f .sonar-begun ]; then
-              dotnet-coverage collect "bash .circleci/run-tests.sh" -f xml -o coverage.xml
-            else
-              bash .circleci/run-tests.sh
-            fi
+          command: bash .circleci/run-tests.sh
       # O store_test_results e o store_artifacts rodam mesmo com o passo Testes vermelho, mas não se o job for
       # cancelado ou estourar o tempo (https://circleci.com/docs/reference/configuration-reference/, "The when
       # attribute"). Por isso não levam `when`: a mesma página diz que, como passos comuns, eles não o aceitam.
@@ -128,14 +60,6 @@ jobs:
       - store_artifacts:
           path: test-results/logs
           destination: logs
-      - run:
-          name: Sonar end
-          # when: always fecha a análise mesmo com teste vermelho; só roda se o begin terminou.
-          when: always
-          command: |
-            set -euo pipefail
-            if [ ! -f .sonar-begun ]; then exit 0; fi
-            dotnet sonarscanner end "/d:sonar.token=$SONAR_TOKEN"
 
   publicar:
     # A release sai sempre de um container limpo da nuvem: no pool, o runner é compartilhado
@@ -245,10 +169,7 @@ workflows:
       # O job de que o publicar depende também precisa do filtro de tags: o CircleCI
       # não dispara por tag um job sem `filters: tags`, e o requires ficaria sem pai.
       # O CI roda só no Linux (#331). O pacote win-x64 sai do publicar, por compilação cruzada.
-      # O contexto guarda o SONAR_TOKEN. PRs de fork não o recebem ("Pass secrets to
-      # builds from forked pull requests" fica desligado): o job roda sem análise.
       - linux:
-          context: sonarcloud
           filters:
             tags:
               only: /.*/
