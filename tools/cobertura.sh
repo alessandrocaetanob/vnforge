@@ -27,11 +27,10 @@
 #                               números dele com as mesmas exclusões. O projeto ainda é o argumento.
 #   VNFORGE_COBERTURA_DIR     onde ficam os arquivos de cobertura; padrão .tmp/cobertura
 #
-# Como mede: dotnet-coverage (18.11.2, a versão do CI) roda o projeto de testes e grava um Cobertura por fatia. Só o dll
+# Como mede: dotnet-coverage (18.11.2) roda o projeto de testes e grava um Cobertura por fatia. Só o dll
 # de produção do projeto é instrumentado, e as linhas e ramos contados são os dos arquivos de src/VNForge.<projeto>,
-# menos o sonar.coverage.exclusions de .circleci/config.yml, lido de lá a cada execução para as duas listas nunca
-# divergirem. Uma linha de código que aparece em mais de um método (lambda, máquina de estado) conta uma vez; com mais de
-# uma cobertura de ramos para a mesma linha, vale a maior.
+# menos os da lista exclusions abaixo. Uma linha de código que aparece em mais de um método (lambda, máquina de estado)
+# conta uma vez; com mais de uma cobertura de ramos para a mesma linha, vale a maior.
 #
 # Saída, na última linha: "VNForge.Core  linhas 87.30% (1234/1414)  ramos 75.10% (400/532)", com ponto decimal.
 # Sai com 1 se o dotnet-coverage ou os testes falharem; os números só valem com saída 0.
@@ -80,26 +79,12 @@ else
   abort "dotnet-coverage não encontrado. Instale: dotnet tool install --tool-path .tmp/tools dotnet-coverage --version $expected_version"
 fi
 version="$("$coverage" --version | tr -d '\r' | head -n1)"
-[[ "$version" == "$expected_version"* ]] || echo "AVISO: dotnet-coverage $version; o CI usa $expected_version." >&2
+[[ "$version" == "$expected_version"* ]] || echo "AVISO: dotnet-coverage $version; a versão esperada é $expected_version." >&2
 
-# As exclusões vêm do config.yml. Só entendo dois formatos, e qualquer outro aborta em vez de medir de outro jeito:
-# "pasta/**" (tudo sob a pasta) e o caminho exato de um arquivo.
-raw="$(grep -o "sonar\.coverage\.exclusions=[^']*" .circleci/config.yml | head -n1 | cut -d= -f2-)"
-[[ -n "$raw" ]] || abort "sonar.coverage.exclusions não encontrado em .circleci/config.yml."
-exclusions=""
-IFS=',' read -ra patterns <<< "$raw"
-for pattern in "${patterns[@]}"; do
-  [[ -n "$pattern" ]] || continue
-  case "$pattern" in
-    */\*\*)
-      base="${pattern%\*\*}"
-      [[ "$base" != *[\*\?]* ]] || abort "padrão de exclusão que não sei aplicar (só 'pasta/**' sem curinga antes): $pattern"
-      exclusions+="$base|"
-      ;;
-    *[\*\?]*) abort "padrão de exclusão que não sei aplicar (só 'pasta/**' ou o caminho exato): $pattern" ;;
-    *) exclusions+="$pattern|" ;;
-  esac
-done
+# Fora da medida, separados por '|': o que termina em '/' exclui tudo sob a pasta; o resto é o caminho exato de um arquivo.
+# tools/ são scripts de geração rodados à mão, sem suíte de testes. Os demais são só ligação com o Avalonia (janela,
+# views, controle de desenho, seletor de pasta): sem lógica.
+exclusions="tools/|src/VNForge.App/App.axaml.cs|src/VNForge.App/Program.cs|src/VNForge.App/Views/|src/VNForge.App/Controls/|src/VNForge.App/Services/AvaloniaFolderPicker.cs"
 
 mkdir -p "$out"
 settings="$out/$tests_name.settings.xml"

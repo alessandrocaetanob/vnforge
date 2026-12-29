@@ -85,15 +85,15 @@ Compile a solução em Release antes (`dotnet build VNForge.slnx --configuration
 ### Cobertura
 
 ```bash
-dotnet tool install --tool-path .tmp/tools dotnet-coverage --version 18.11.2   # uma vez; o CI usa a mesma versão
+dotnet tool install --tool-path .tmp/tools dotnet-coverage --version 18.11.2   # uma vez
 bash tools/cobertura.sh Core
 ```
 
 A última linha da saída traz as linhas e os ramos: `VNForge.Core  linhas 90.62% (17009/18769)  ramos 84.42% (11060/13101)`. Os números só valem com saída 0. São informativos: nenhum job reprova por eles.
 
-O script roda o projeto de testes sob o `dotnet-coverage`, instrumenta só o dll de produção do projeto e conta as linhas e os ramos dos arquivos de `src/VNForge.<projeto>`. Ele aplica o `sonar.coverage.exclusions` de `.circleci/config.yml` (lido de lá a cada execução): `tools/**`, `App.axaml.cs`, `Program.cs`, `Views/**`, `Controls/**` e `AvaloniaFolderPicker.cs`. Uma linha que aparece em mais de um método (lambda, máquina de estado) conta uma vez.
+O script roda o projeto de testes sob o `dotnet-coverage`, instrumenta só o dll de produção do projeto e conta as linhas e os ramos dos arquivos de `src/VNForge.<projeto>`. Ficam fora da medida, pela lista que está no próprio script: `tools/**`, `App.axaml.cs`, `Program.cs`, `Views/**`, `Controls/**` e `AvaloniaFolderPicker.cs`. Uma linha que aparece em mais de um método (lambda, máquina de estado) conta uma vez.
 
-O código de produção medido é o do projeto que o teste tem o mesmo nome. Os testes do Cli não somam à cobertura do Core, por exemplo. É mais exigente do que a soma que o Sonar mostra.
+O código de produção medido é o do projeto que o teste tem o mesmo nome. Os testes do Cli não somam à cobertura do Core, por exemplo.
 
 O App leva uns 90 segundos com cobertura (`bash tools/cobertura.sh App`, em um processo só, na máquina de desenvolvimento) e cabe em um comando em primeiro plano; é essa medição, exata, que se compara com a base do App, quando a tarefa pede a comparação. As fatias só servem a quem medir numa máquina bem mais lenta, uma por chamada, somadas no fim:
 
@@ -106,7 +106,7 @@ VNFORGE_FATIAS=3 VNFORGE_FATIA=juntar bash tools/cobertura.sh App
 
 Com fatias, o `dotnet-coverage merge` descarta os ramos e o script só sabe quantos ramos cada fatia cobriu, não quais. A saída traz então um mínimo (o número principal) e um máximo. Um App que cabe em um processo só (`VNFORGE_FATIAS=1`) dá o valor exato, e é com ele que se compara a base do App (85,35% de ramos). Se o processo único passar do limite de uma chamada, rode-o como puder e resuma o XML gravado com `VNFORGE_SO_RESUMIR=.tmp/cobertura/VNForge.App.Tests.0.cobertura.xml bash tools/cobertura.sh App`, que não roda teste.
 
-A base de `testes/base-2026-11-11.md` é do Windows. Os testes que só valem no Windows pulam no Linux (Platform.Windows sobretudo), então para comparar com a base meça no mesmo sistema. O `coverage.xml` do job `linux` conta a cobertura de todos os testes juntos e vai só para o Sonar.
+A base de `testes/base-2026-11-11.md` é do Windows. Os testes que só valem no Windows pulam no Linux (Platform.Windows sobretudo), então para comparar com a base meça no mesmo sistema.
 
 As fatias de uma medição têm que ser da mesma partição (o número de fatias e a divisão das classes). O script grava a partição ao lado das medições, apaga as medições de outra partição e recusa o `juntar` se faltar fatia ou se a partição não bater.
 
@@ -132,7 +132,7 @@ O job `linux` roda o App em dois processos, com `-trait Tipo=Tela` e `-trait- Ti
 
 ### Prova da tarefa
 
-`bash .circleci/run-tests.sh` roda todos os projetos como o job `linux` e imprime o resumo por projeto (testes, saída e tempo). Com cobertura, como o job: `dotnet-coverage collect "bash .circleci/run-tests.sh" -f xml -o coverage.xml`. No Windows, o `dotnet-coverage` precisa receber o Git Bash pelo caminho curto (`cygpath -w -s $(command -v bash)`), porque o `bash` do PATH do Windows pode ser o do WSL.
+`bash .circleci/run-tests.sh` roda todos os projetos como o job `linux` e imprime o resumo por projeto (testes, saída e tempo). Com a cobertura de todos os projetos juntos: `dotnet-coverage collect "bash .circleci/run-tests.sh" -f xml -o coverage.xml`. No Windows, o `dotnet-coverage` precisa receber o Git Bash pelo caminho curto (`cygpath -w -s $(command -v bash)`), porque o `bash` do PATH do Windows pode ser o do WSL.
 
 ## Relatório de cada tarefa
 
